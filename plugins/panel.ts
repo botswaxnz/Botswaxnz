@@ -23,8 +23,9 @@ export default {
       `${DESCRIPTION}\n\n` +
       `${LINE}\n` +
       `*Info Akun*\n` +
-      `Nama: ${pushName || 'User'} | Status: ${status} | Saldo: Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
-      `Prefix: ${prefix} | Aktif: ${up}\n` +
+      `Pengguna : ${pushName || 'User'} (${status})\n` +
+      `Saldo    : Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
+      `Prefix   : ${prefix}  |  Aktif: ${up}\n` +
       `${LINE}\n` +
       `*Mulai dari sini*\n` +
       `- MENU untuk semua perintah, DEVELOPER untuk GitHub, Lua dan utilitas.\n` +

@@ -62,8 +62,10 @@ export default {
       `*${botName} - MENU UTAMA*\n` +
       `${LINE}\n` +
       `Halo, *${pushName || 'User'}*. Berikut ringkasan akunmu dan bot.\n\n` +
-      `Status: ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'} | Saldo: Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')} | Prefix: ${prefix}\n` +
-      `Aktif: ${up} | Kategori: ${cats.length} | Fitur: ${total} perintah\n` +
+      `Status   : ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}\n` +
+      `Saldo    : Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
+      `Prefix   : ${prefix}  |  Aktif: ${up}\n` +
+      `Fitur    : ${total} perintah dalam ${cats.length} kategori\n` +
       `${LINE}\n\n` +
       `Pilih salah satu kategori pada tombol di bawah untuk melihat daftar perintah beserta cara pakainya. ` +
       `Ketik ${prefix}menu all untuk menampilkan semuanya sekaligus.`;
