@@ -114,3 +114,10 @@ Cukup buat file baru di folder `/plugins/`, dan bot akan otomatis meload-nya saa
 
 - **Sesi Hilang / Logout Loop**: Pastikan `SESSION_PATH` terhubung ke Railway Volume (`/data/session`). Jika terjadi error 401/428, gunakan tombol **Hapus Sesi** di Web Dashboard lalu pairing ulang.
 - **Port Error**: Pastikan menggunakan `process.env.PORT` yang disediakan oleh Railway dan bind ke `0.0.0.0`.
+
+
+### Android ZIP to APK builder
+
+The APK builder container uses JDK 17 and Gradle 8.9 as its fallback installation. When an uploaded Android project includes a Gradle Wrapper older than the minimum required by its detected Android Gradle Plugin (for example Gradle 8.7 with AGP 8.7), the builder updates `gradle/wrapper/gradle-wrapper.properties` in the extracted temporary copy before building. The uploaded ZIP itself is not modified. Projects with no wrapper use the container Gradle fallback.
+
+The builder requires the Android SDK and build-tools installed by the Docker image. Run `apkinfo` in the bot to inspect builder readiness.

@@ -12,7 +12,7 @@ ENV JAVA_HOME=/opt/java \
     ANDROID_SDK_ROOT=/opt/android-sdk
 
 # Gradle (fallback for projects without a wrapper; projects with gradlew use their own)
-ARG GRADLE_VERSION=8.7
+ARG GRADLE_VERSION=8.9
 RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
  && unzip -q /tmp/gradle.zip -d /opt && mv "/opt/gradle-${GRADLE_VERSION}" /opt/gradle && rm /tmp/gradle.zip
 

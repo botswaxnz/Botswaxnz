@@ -168,6 +168,7 @@ export async function toolStatus(): Promise<ToolStatus> {
   let java: string | undefined;
   if (j.code === 0) java = /version "([^"]+)"/.exec(j.out)?.[1] || j.out.split('\n')[0];
   else missing.push('Java (JDK)');
+  if (java && !/^17(?:\.|$)/.test(java)) missing.push(`JDK 17 diperlukan (terdeteksi ${java})`);
 
   const sdk = fs.existsSync(path.join(ANDROID_HOME, 'platforms')) || fs.existsSync(path.join(ANDROID_HOME, 'cmdline-tools')) ? ANDROID_HOME : undefined;
   if (!sdk) missing.push(`Android SDK (${ANDROID_HOME})`);
@@ -256,8 +257,9 @@ export function safeExtract(buf: Buffer, dest: string): { files: number; bytes: 
   for (const e of entries) {
     const name = e.entryName.replace(/\\/g, '/');
     if (name.startsWith('__MACOSX/') || name.endsWith('.DS_Store')) continue;
-    const target = path.resolve(dest, name);
-    if (name.startsWith('/') || !(target + (e.isDirectory ? path.sep : '')).startsWith(base)) {
+    const normalized = path.posix.normalize(name);
+    const target = path.resolve(dest, normalized);
+    if (name.startsWith('/') || /^[A-Za-z]:\//.test(name) || normalized === '..' || normalized.startsWith('../') || !(target + (e.isDirectory ? path.sep : '')).startsWith(base)) {
       throw new BuildError('ZIP ditolak: ada path berbahaya di dalamnya.', { hint: `Entri: ${name.slice(0, 80)}` });
     }
     if (e.isDirectory) { fs.mkdirSync(target, { recursive: true }); continue; }
@@ -339,6 +341,7 @@ export function detectProject(extractDir: string, wantModule?: string): ProjectI
   const modDir = module ? path.join(root, module) : root;
   const modTxt = read(gradleFile(modDir) || '');
   const rootTxt = read(gradleFile(root) || '');
+  const settingsTxt = read(settingsFile(root) || '');
   const toml = read(path.join(root, 'gradle', 'libs.versions.toml'));
   const manifest = read(path.join(modDir, 'src', 'main', 'AndroidManifest.xml'));
   const pick = (re: RegExp, ...src: string[]) => { for (const s of src) { const m = re.exec(s); if (m) return m[1]; } };
@@ -359,7 +362,7 @@ export function detectProject(extractDir: string, wantModule?: string): ProjectI
     minSdk: pick(/minSdk(?:Version)?\s*(?:=\s*)?\(?(\d+)/, modTxt),
     targetSdk: pick(/targetSdk(?:Version)?\s*(?:=\s*)?\(?(\d+)/, modTxt),
     versionName: pick(/versionName\s*(?:=\s*)?["']([^"']+)["']/, modTxt),
-    agp: pick(/com\.android\.tools\.build:gradle:([\d.]+[\w.-]*)/, rootTxt, modTxt) || pick(/^agp\s*=\s*"([^"]+)"/m, toml) || pick(/com\.android\.application["']?\)?\s*(?:version)?\s*["']([\d.]+[\w.-]*)["']/, rootTxt, modTxt),
+    agp: pick(/com\.android\.tools\.build:gradle:([\d.]+[\w.-]*)/, rootTxt, modTxt) || pick(/^agp\s*=\s*"([^"]+)"/m, toml) || pick(/com\.android\.application["']?\)?\s*(?:version)?\s*["']([\d.]+[\w.-]*)["']/, settingsTxt, rootTxt, modTxt),
     gradleVersion: gv,
     kotlinDsl: !!gradleFile(modDir)?.endsWith('.kts'),
     wrapper: hasWrapper,
@@ -381,7 +384,7 @@ export function explainFailure(log: string): BuildError {
     [/License for package .* not accepted|licen[sc]es? .* not accepted/i, 'Lisensi paket Android SDK belum diterima.', 'Terima lisensi SDK di server (sdkmanager --licenses).'],
     [/Failed to find (Build Tools|Target with hash|platform)|Failed to install the following|Could not determine the dependencies of task.*SDK/i, 'Komponen Android SDK yang dibutuhkan project belum ada dan gagal diunduh.', 'Project butuh compileSdk atau build-tools tertentu. Coba turunkan compileSdk, atau pasang komponennya di server.'],
     [/Unsupported class file major version|requires Java \d+|Android Gradle plugin requires Java|incompatible with Java|Unsupported Java|Could not initialize class org\.codehaus\.groovy/i, 'Versi Java server tidak cocok dengan project.', 'Project lama (AGP di bawah 7) butuh JDK 11, project baru butuh JDK 17 atau lebih. Server memakai JDK 17.'],
-    [/Minimum supported Gradle version|Gradle .* is required|Unsupported Gradle/i, 'Versi Gradle tidak cocok dengan plugin Android project.', 'Sertakan gradle wrapper (gradlew dan gradle/wrapper) milik project di dalam ZIP.'],
+    [/Minimum supported Gradle version|Gradle .* is required|Unsupported Gradle/i, 'Versi Gradle tidak cocok dengan Android Gradle Plugin (AGP).', 'Wrapper project otomatis diperbarui ke versi minimum yang cocok. Jika masih gagal, periksa koneksi unduhan Gradle dan kompatibilitas AGP.'],
     [/Could not find or load main class org\.gradle\.wrapper|gradle-wrapper\.jar/i, 'Gradle wrapper rusak.', 'Sertakan folder gradle/wrapper lengkap, atau hapus gradlew agar memakai Gradle server.'],
     [/OutOfMemoryError|Java heap space|GC overhead limit|Metaspace|Killed/i, 'Build kehabisan memori.', 'Project terlalu besar untuk RAM server. Kecilkan project atau naikkan RAM service.'],
     [/Could not resolve|Could not GET|Could not HEAD|UnknownHost|Connect(ion)? (timed out|refused|reset)|Read timed out|Network is unreachable|Could not download/i, 'Gagal mengunduh dependensi.', 'Server tidak bisa mencapai repositori (Maven/Google), atau dependensinya tidak ada. Coba ulangi; jika tetap gagal, cek nama dan versi dependensi.'],
@@ -451,9 +454,69 @@ function findApks(project: ProjectInfo, variant: string): string[] {
   return (mine.length ? mine : out).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size);
 }
 
+/** Minimum Gradle versions for Android Gradle Plugin releases (AGP compatibility table). */
+function minimumGradleForAgp(agp?: string): string {
+  if (!agp) return '8.9';
+  const m = /^(\d+)\.(\d+)/.exec(agp);
+  if (!m) return '8.9';
+  const major = Number(m[1]), minor = Number(m[2]);
+  if (major >= 9) return '9.1.0';
+  if (major !== 8) return '8.9';
+  if (minor >= 11) return '8.13';
+  if (minor >= 9) return '8.11.1';
+  if (minor === 8) return '8.10.2';
+  if (minor === 7) return '8.9';
+  if (minor >= 5) return '8.7';
+  if (minor === 4) return '8.6';
+  if (minor === 3) return '8.4';
+  if (minor === 2) return '8.2';
+  return '8.0';
+}
+
+function versionTuple(version: string): number[] {
+  return version.split('.').map(v => Number.parseInt(v, 10) || 0);
+}
+function versionAtLeast(actual: string, minimum: string): boolean {
+  const a = versionTuple(actual), b = versionTuple(minimum);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return true;
+}
+
+/** Repair an old or malformed wrapper URL before invoking Gradle. */
+function repairGradleWrapper(project: ProjectInfo): string {
+  const minimum = minimumGradleForAgp(project.agp);
+  const properties = path.join(project.root, 'gradle', 'wrapper', 'gradle-wrapper.properties');
+  let current = project.gradleVersion || '';
+  if (!project.wrapper) {
+    // The server fallback is pinned to 8.9 in the container image.
+    if (!versionAtLeast('8.9', minimum)) {
+      throw new BuildError(`AGP ${project.agp || 'project'} membutuhkan Gradle ${minimum} atau lebih baru, sedangkan Gradle server adalah 8.9.`, {
+        hint: 'Perbarui image APK builder ke Gradle yang memenuhi versi minimum AGP, atau sertakan Gradle Wrapper yang sesuai dalam ZIP.',
+      });
+    }
+    return minimum;
+  }
+  if (!current || !versionAtLeast(current, minimum)) {
+    current = minimum;
+    let contents = read(properties);
+    if (!contents) contents = 'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n';
+    contents = contents
+      .replace(/^distributionUrl=.*$/m, '')
+      .replace(/^distributionSha256Sum=.*\n?/m, '')
+      .replace(/\n{3,}/g, '\n\n');
+    contents = `${contents.trimEnd()}\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-${current}-bin.zip\n`;
+    fs.writeFileSync(properties, contents, 'utf8');
+    project.gradleVersion = current;
+  }
+  return current;
+}
+
 function runGradle(job: BuildJob, project: ProjectInfo): Promise<void> {
   return new Promise((resolve, reject) => {
     const root = project.root;
+    try { repairGradleWrapper(project); } catch (err) { reject(err); return; }
     // tell Gradle where the SDK is (and drop any local.properties from the zip)
     fs.writeFileSync(path.join(root, 'local.properties'), `sdk.dir=${ANDROID_HOME}\n`);
 
