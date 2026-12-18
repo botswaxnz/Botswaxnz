@@ -133,6 +133,8 @@ export default {
         `Java    : ${ts.java || 'tidak ada'}`,
         `SDK     : ${ts.sdk ? `siap, build-tools ${ts.buildTools || '?'}` : 'tidak ada'}`,
         `Gradle  : ${ts.gradle ? `${ts.gradle} (cadangan)` : 'memakai wrapper milik project'}`,
+        `RAM     : ${(ts.memoryLimitMb / 1024).toFixed(2)} GB batas container`,
+        `Gradle  : heap ${ts.gradleHeapMb} MB | ${ts.gradleWorkers} worker`,
         `Isolasi : ${ts.isolation}`,
         `Antrian : ${activeCount()} berjalan, ${queuedCount()} menunggu`,
         LINE,

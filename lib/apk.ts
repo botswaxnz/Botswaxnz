@@ -9,14 +9,41 @@ import { spawn, execFile, execFileSync, ChildProcess } from 'child_process';
 
 const num = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
+/** Read the container memory limit (Railway uses cgroup v2 on current deployments). */
+function containerMemoryMb(): number {
+  const candidates = [
+    '/sys/fs/cgroup/memory.max',
+    '/sys/fs/cgroup/memory/memory.limit_in_bytes',
+  ];
+  for (const file of candidates) {
+    try {
+      const raw = fs.readFileSync(file, 'utf8').trim();
+      if (!raw || raw === 'max') continue;
+      const bytes = Number(raw);
+      // Ignore the huge "unlimited" sentinel used by some cgroup v1 hosts.
+      if (Number.isFinite(bytes) && bytes > 0 && bytes < 1024 ** 4) return Math.floor(bytes / 1048576);
+    } catch {}
+  }
+  return 2048; // conservative fallback when cgroup limits are not exposed
+}
+
+const MEMORY_LIMIT_MB = containerMemoryMb();
+const AUTO_GRADLE_HEAP_MB = MEMORY_LIMIT_MB <= 1200 ? 256 : MEMORY_LIMIT_MB <= 2048 ? 384 : 768;
+const AUTO_GRADLE_METASPACE_MB = MEMORY_LIMIT_MB <= 1200 ? 160 : MEMORY_LIMIT_MB <= 2048 ? 192 : 384;
+const AUTO_GRADLE_WORKERS = MEMORY_LIMIT_MB <= 2048 ? 1 : 2;
+
 export const CFG = {
-  maxZipBytes: num(process.env.APK_MAX_ZIP_MB, 100) * 1024 * 1024,
-  maxUnzippedBytes: num(process.env.APK_MAX_UNZIPPED_MB, 600) * 1024 * 1024,
+  maxZipBytes: Math.min(num(process.env.APK_MAX_ZIP_MB, MEMORY_LIMIT_MB <= 1200 ? 50 : 100), MEMORY_LIMIT_MB <= 1200 ? 50 : 100) * 1024 * 1024,
+  maxUnzippedBytes: Math.min(num(process.env.APK_MAX_UNZIPPED_MB, MEMORY_LIMIT_MB <= 1200 ? 250 : 600), MEMORY_LIMIT_MB <= 1200 ? 250 : 600) * 1024 * 1024,
   maxFiles: num(process.env.APK_MAX_FILES, 20000),
   maxDiskBytes: num(process.env.APK_MAX_DISK_MB, 3072) * 1024 * 1024,
   timeoutMs: num(process.env.APK_TIMEOUT_MIN, 25) * 60 * 1000,
-  concurrent: Math.floor(num(process.env.APK_MAX_CONCURRENT, 1)),
-  gradleHeapMb: num(process.env.APK_GRADLE_HEAP_MB, 1024),
+  concurrent: Math.min(Math.floor(num(process.env.APK_MAX_CONCURRENT, 1)), MEMORY_LIMIT_MB <= 1200 ? 1 : 2),
+  // On Railway Free (~1 GB), keep Gradle small so the WhatsApp bot can stay alive.
+  gradleHeapMb: Math.min(num(process.env.APK_GRADLE_HEAP_MB, AUTO_GRADLE_HEAP_MB), AUTO_GRADLE_HEAP_MB),
+  gradleMetaspaceMb: Math.min(num(process.env.APK_GRADLE_METASPACE_MB, AUTO_GRADLE_METASPACE_MB), AUTO_GRADLE_METASPACE_MB),
+  gradleWorkers: Math.min(Math.floor(num(process.env.APK_GRADLE_WORKERS, AUTO_GRADLE_WORKERS)), AUTO_GRADLE_WORKERS),
+  memoryLimitMb: MEMORY_LIMIT_MB,
 };
 
 const WORK_ROOT = process.env.APK_WORK_DIR || path.join(os.tmpdir(), 'ryeenzyxnz-apk');
@@ -160,6 +187,9 @@ export interface ToolStatus {
   buildTools?: string;
   gradle?: string;
   isolation: string;
+  memoryLimitMb: number;
+  gradleHeapMb: number;
+  gradleWorkers: number;
   missing: string[];
 }
 
@@ -182,7 +212,11 @@ export async function toolStatus(): Promise<ToolStatus> {
 
   const uid = builderIds();
   const isolation = uid ? 'user terpisah (builder), env bersih' : 'env bersih (proses memakai user yang sama)';
-  return { ok: missing.length === 0, java, sdk, buildTools: bt ? path.basename(bt) : undefined, gradle, isolation, missing };
+  return {
+    ok: missing.length === 0, java, sdk, buildTools: bt ? path.basename(bt) : undefined,
+    gradle, isolation, memoryLimitMb: CFG.memoryLimitMb,
+    gradleHeapMb: CFG.gradleHeapMb, gradleWorkers: CFG.gradleWorkers, missing
+  };
 }
 
 let builderCache: { uid: number; gid: number } | null | undefined;
@@ -233,12 +267,30 @@ function cleanEnv(job: BuildJob): NodeJS.ProcessEnv {
     ANDROID_HOME,
     ANDROID_SDK_ROOT: ANDROID_HOME,
     GRADLE_USER_HOME: GRADLE_HOME,
-    GRADLE_OPTS: `-Xmx${Math.floor(CFG.gradleHeapMb / 2)}m -Dorg.gradle.daemon=false`,
+    GRADLE_OPTS: `-Xmx192m -XX:MaxMetaspaceSize=128m -Dorg.gradle.daemon=false`,
     TMPDIR: path.join(job.workDir, '.tmp'),
     CI: 'true',
   };
   if (javaHome) env.JAVA_HOME = javaHome;
   return env;
+}
+
+/** Apply one consistent memory policy to wrapper, system Gradle and Flutter builds. */
+function configureGradleHome() {
+  fs.mkdirSync(GRADLE_HOME, { recursive: true });
+  const properties = [
+    `org.gradle.jvmargs=-Xmx${CFG.gradleHeapMb}m -Xms96m -XX:MaxMetaspaceSize=${CFG.gradleMetaspaceMb}m -Dfile.encoding=UTF-8`,
+    'org.gradle.daemon=false',
+    'org.gradle.parallel=false',
+    `org.gradle.workers.max=${CFG.gradleWorkers}`,
+    'org.gradle.caching=true',
+    'org.gradle.configuration-cache=false',
+    'org.gradle.vfs.watch=false',
+    'org.gradle.internal.instrumentation.agent=false',
+    'kotlin.compiler.execution.strategy=in-process',
+    'kotlin.incremental=false',
+  ].join('\\n') + '\\n';
+  fs.writeFileSync(path.join(GRADLE_HOME, 'gradle.properties'), properties, { mode: 0o600 });
 }
 
 /* ------------------------------------------------------------------- unzip */
@@ -543,10 +595,8 @@ function runGradle(job: BuildJob, project: ProjectInfo): Promise<void> {
     const taskName = `assemble${job.variant === 'release' ? 'Release' : 'Debug'}`;
     args.push(
       project.module ? `:${project.module.replace(/\//g, ':')}:${taskName}` : taskName,
-      '--no-daemon', '--console=plain', '--stacktrace',
-      `-Dorg.gradle.jvmargs=-Xmx${CFG.gradleHeapMb}m -XX:MaxMetaspaceSize=512m`,
-      '-Dorg.gradle.workers.max=2',
-      '-Pkotlin.compiler.execution.strategy=in-process',
+      '--no-daemon', '--no-configuration-cache', `--max-workers=${CFG.gradleWorkers}`,
+      '--console=plain', '--stacktrace',
     );
 
     const ids = builderIds();
@@ -661,9 +711,14 @@ async function execute(job: BuildJob, zip: Buffer, wantModule?: string) {
     if (job.cancelled) throw new BuildError('cancelled');
 
     chownR(job.workDir);
-    try { fs.mkdirSync(GRADLE_HOME, { recursive: true }); chownR(GRADLE_HOME); } catch {}
+    try {
+      configureGradleHome();
+      chownR(GRADLE_HOME);
+    } catch (err: any) {
+      throw new BuildError('Tidak bisa menyiapkan konfigurasi Gradle.', { lines: [String(err?.message || err)] });
+    }
 
-    setStage(job, 'build', 'menyiapkan Gradle');
+    setStage(job, 'build', `Gradle hemat RAM (${CFG.gradleHeapMb} MB heap, ${CFG.gradleWorkers} worker)`);
     job.detail = job.project.framework === 'flutter' ? 'Flutter: pub get dan kompilasi Android' : `Gradle: ${job.project.framework === 'gradle' ? 'Android' : 'project'}`;
     if (job.project.framework === 'flutter') await runFlutter(job, job.project);
     else await runGradle(job, job.project);

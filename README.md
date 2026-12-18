@@ -118,6 +118,8 @@ Cukup buat file baru di folder `/plugins/`, dan bot akan otomatis meload-nya saa
 
 ### Android ZIP to APK builder
 
-The APK builder container uses JDK 17 and Gradle 8.9 as its fallback installation. When an uploaded Android project includes a Gradle Wrapper older than the minimum required by its detected Android Gradle Plugin (for example Gradle 8.7 with AGP 8.7), the builder updates `gradle/wrapper/gradle-wrapper.properties` in the extracted temporary copy before building. The uploaded ZIP itself is not modified. Projects with no wrapper use the container Gradle fallback.
+The APK builder container uses JDK 17 and Gradle 8.9 as its fallback installation. When an uploaded Android project includes a Gradle Wrapper older than the minimum required by its detected Android Gradle Plugin, the builder updates `gradle/wrapper/gradle-wrapper.properties` in the extracted temporary copy before building. The uploaded ZIP itself is not modified. Projects with no wrapper use the container Gradle fallback.
 
-The builder requires the Android SDK and build-tools installed by the Docker image. Run `apkinfo` in the bot to inspect builder readiness.
+Gradle memory is detected from the container cgroup limit. On small containers (including Railway Free around 1 GB), the builder uses a conservative heap, smaller metaspace, one Gradle worker, disabled parallel/configuration-cache execution, and a shared `GRADLE_USER_HOME/gradle.properties` for both Android and Flutter builds. This reduces memory pressure but cannot guarantee that every large project will build within a 1 GB container; large builds may still need an external build runner or more memory.
+
+The builder requires the Android SDK and build-tools installed by the Docker image. Run `.apkinfo` in WhatsApp to inspect builder readiness and the detected memory/build settings.
