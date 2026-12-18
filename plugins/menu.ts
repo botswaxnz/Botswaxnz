@@ -67,25 +67,13 @@ export default {
       `Prefix   : ${prefix}  |  Aktif: ${up}\n` +
       `Fitur    : ${total} perintah dalam ${cats.length} kategori\n` +
       `${LINE}\n\n` +
-      `Pilih salah satu kategori pada tombol di bawah untuk melihat daftar perintah beserta cara pakainya. ` +
+      `Ketik ${prefix}menu diikuti nama kategori untuk melihat daftar perintah beserta cara pakainya. ` +
       `Ketik ${prefix}menu all untuk menampilkan semuanya sekaligus.`;
 
-    try {
-      await sock.sendMessage(
-        jid,
-        {
-          replyButtons: {
-            body,
-            footer: `${botName} | prefix ${prefix}`,
-            buttons: cats.slice(0, 10).map(cat => ({ id: `${prefix}menu ${cat}`, text: TITLES[cat] || cat })),
-          },
-        },
-        { quoted: m }
-      );
-    } catch {
-      // Clients/accounts that can't render buttons get a compact text index instead
-      const text = `*${botName}*\n\n${body}\n\n` + cats.map(c => `- ${prefix}menu ${c}  (${TITLES[c] || c})`).join('\n') + `\n- ${prefix}menu all  (semua)`;
-      await sock.sendMessage(jid, { text }, { quoted: m });
-    }
+    const text =
+      `${body}\n\n*Daftar kategori*\n` +
+      cats.map(c => `- ${prefix}menu ${c}  (${TITLES[c] || c})`).join('\n') +
+      `\n- ${prefix}menu all  (semua perintah)`;
+    await sock.sendMessage(jid, { text }, { quoted: m });
   },
 };
