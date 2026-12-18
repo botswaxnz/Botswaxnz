@@ -99,7 +99,7 @@ async function startWhatsApp() {
   sock = makeWASocket({
     auth: state,
     printQRInTerminal: true,
-    browser: Browsers.macOS('Desktop'),
+    browser: Browsers.ubuntu('Chrome'),
     logger: pino({ level: 'silent' })
   });
 
@@ -287,7 +287,19 @@ app.post('/api/bot/pair', verifyJwt, async (req, res) => {
       await delay(3000);
     }
     if (sock && !sock.authState.creds.registered) {
-      const code = await sock.requestPairingCode(phoneNumber.replace(/[^0-9]/g, ''));
+      const digits = String(phoneNumber).replace(/[^0-9]/g, '');
+      if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) {
+        return res.status(400).json({ error: 'Nomor tidak valid. Pakai kode negara tanpa +, 0, atau spasi (contoh: 628123456789).' });
+      }
+      // Pairing codes can only be requested once the socket has connected to WhatsApp
+      await delay(2000);
+      let code: string;
+      try {
+        code = await sock.requestPairingCode(digits);
+      } catch {
+        await delay(3000);
+        code = await sock.requestPairingCode(digits);
+      }
       lastPairingCode = code;
       addLog('INFO', `Pairing code generated for ${phoneNumber}: ${code}`);
       return res.json({ success: true, code });
