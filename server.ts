@@ -17,8 +17,11 @@ import {
   useMultiFileAuthState,
   DisconnectReason,
   Browsers,
-  delay
+  delay,
+  getContentType,
+  normalizeMessageContent
 } from '@whiskeysockets/baileys';
+import { store, normalizePhone } from './lib/store.ts';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode';
 
@@ -41,7 +44,6 @@ const JWT_SECRET = process.env.JWT_SECRET || 'ryeenzyxnz_secret_key';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const SESSION_PATH = process.env.SESSION_PATH || './session';
 
-const prisma: any = { user: {}, botSetting: {}, log: {} };
 const logger = pino({ level: 'info' });
 
 // Global Bot State
@@ -144,15 +146,14 @@ async function startWhatsApp() {
       if (!m.message || m.key.fromMe) continue;
 
       const remoteJid = m.key.remoteJid;
-      const messageType = Object.keys(m.message)[0];
-      const body =
-        messageType === 'conversation'
-          ? m.message.conversation
-          : messageType === 'extendedTextMessage'
-          ? m.message.extendedTextMessage?.text
-          : messageType === 'imageMessage'
-          ? m.message.imageMessage?.caption
-          : '';
+      const content: any = normalizeMessageContent(m.message) || m.message;
+      const messageType = getContentType(content);
+      const body: string =
+        content.conversation ||
+        content.extendedTextMessage?.text ||
+        content.imageMessage?.caption ||
+        content.videoMessage?.caption ||
+        '';
 
       if (!body) continue;
 
@@ -161,16 +162,25 @@ async function startWhatsApp() {
 
       const args = body.slice(prefix.length).trim().split(/ +/);
       const command = args.shift()?.toLowerCase();
+      if (!command) continue;
       const pushName = m.pushName || 'User';
-      const senderNumber = remoteJid ? remoteJid.split('@')[0] : '';
-      const ownerNumber = process.env.OWNER_NUMBER || '6281234567890';
+      const isGroup = !!remoteJid?.endsWith('@g.us');
+      const k: any = m.key;
+      const senderJid: string = isGroup
+        ? (k.participantAlt?.endsWith('@s.whatsapp.net') ? k.participantAlt : k.participant) || ''
+        : (k.remoteJidAlt?.endsWith('@s.whatsapp.net') ? k.remoteJidAlt : remoteJid) || '';
+      const senderNumber = normalizePhone(senderJid);
+      const ownerNumber = normalizePhone(process.env.OWNER_NUMBER || '6281234567890');
       const isOwner = senderNumber === ownerNumber;
-      const isGroup = remoteJid?.endsWith('@g.us');
+
+      const user = store.get(senderNumber, pushName);
+      if (user.isBanned && !isOwner) continue;
 
       addLog('INFO', `Cmd [${command}] from ${pushName} (${senderNumber}) in ${isGroup ? 'Group' : 'Private'}`);
 
       // Find matching plugin
       const plugin = plugins.find(p => p.command.includes(command));
+      void messageType;
       if (plugin) {
         try {
           await plugin.execute({
@@ -183,9 +193,12 @@ async function startWhatsApp() {
             isOwner,
             isGroup,
             senderNumber,
+            senderJid,
+            user,
+            content,
             config: process.env,
             plugins,
-            db: prisma
+            db: store
           });
         } catch (err: any) {
           addLog('ERROR', `Plugin execution error (${command}): ${err.message}`);
@@ -255,7 +268,8 @@ app.post('/api/bot/restart', verifyJwt, async (req, res) => {
       await sock.end(undefined);
     } catch {}
   }
-  setTimeout(startWhatsApp, 2000);
+  // The 'close' handler reconnects on its own; starting a second socket here would duplicate it.
+  if (!sock) setTimeout(startWhatsApp, 1000);
   res.json({ success: true, message: 'Bot sedang direstart...' });
 });
 
@@ -333,6 +347,20 @@ app.post('/api/settings', verifyJwt, async (req, res) => {
   res.json({ success: true });
 });
 
+app.get('/api/users', verifyJwt, (req, res) => {
+  res.json(store.all());
+});
+
+app.post('/api/users/:phone', verifyJwt, (req, res) => {
+  const phone = normalizePhone(req.params.phone);
+  if (phone.length < 8) return res.status(400).json({ error: 'Nomor tidak valid' });
+  const { isPremium, isBanned } = req.body || {};
+  const patch: any = {};
+  if (typeof isPremium === 'boolean') patch.isPremium = isPremium;
+  if (typeof isBanned === 'boolean') patch.isBanned = isBanned;
+  res.json(store.update(phone, patch));
+});
+
 // Serve Frontend in Production / Dev
 const distPath = path.resolve(__dirname, 'dist');
 if (fs.existsSync(distPath)) {
@@ -341,6 +369,19 @@ if (fs.existsSync(distPath)) {
     res.sendFile(path.join(distPath, 'index.html'));
   });
 }
+
+// Socket.IO: only authenticated admins (the stream carries the pairing QR and logs)
+io.use((socket, next) => {
+  try {
+    const cookieHeader = socket.handshake.headers.cookie || '';
+    const token = cookieHeader.split(';').map(c => c.trim()).find(c => c.startsWith('token='))?.slice(6);
+    if (!token) return next(new Error('Unauthorized'));
+    jwt.verify(decodeURIComponent(token), JWT_SECRET);
+    next();
+  } catch {
+    next(new Error('Unauthorized'));
+  }
+});
 
 // Socket.IO connection
 io.on('connection', (socket) => {
@@ -359,6 +400,6 @@ server.listen(Number(PORT), '0.0.0.0', async () => {
 process.on('SIGTERM', async () => {
   addLog('WARN', 'SIGTERM received. Shutting down gracefully...');
   if (sock) await sock.end(undefined);
-  await prisma.$disconnect?.();
+  store.flush();
   process.exit(0);
 });
