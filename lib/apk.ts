@@ -289,7 +289,7 @@ function configureGradleHome() {
     'org.gradle.internal.instrumentation.agent=false',
     'kotlin.compiler.execution.strategy=in-process',
     'kotlin.incremental=false',
-  ].join('\\n') + '\\n';
+  ].join('\n') + '\n';
   fs.writeFileSync(path.join(GRADLE_HOME, 'gradle.properties'), properties, { mode: 0o600 });
 }
 
@@ -450,6 +450,7 @@ export function explainFailure(log: string): BuildError {
     [/Minimum supported Gradle version|Gradle .* is required|Unsupported Gradle/i, 'Versi Gradle tidak cocok dengan Android Gradle Plugin (AGP).', 'Wrapper project otomatis diperbarui ke versi minimum yang cocok. Jika masih gagal, periksa koneksi unduhan Gradle dan kompatibilitas AGP.'],
     [/Could not find or load main class org\.gradle\.wrapper|gradle-wrapper\.jar/i, 'Gradle wrapper rusak.', 'Sertakan folder gradle/wrapper lengkap, atau hapus gradlew agar memakai Gradle server.'],
     [/OutOfMemoryError|Java heap space|GC overhead limit|Metaspace|Killed/i, 'Build kehabisan memori.', 'Project terlalu besar untuk RAM server. Kecilkan project atau naikkan RAM service.'],
+    [/Unrecognized VM option|Could not create the Java Virtual Machine|Unable to start the daemon process/i, 'Gradle gagal memulai Java Daemon karena opsi JVM atau konfigurasi Gradle tidak valid.', 'Perbarui source builder dan pastikan gradle.properties berisi satu pengaturan per baris. Jika masih gagal, kirim log lengkap .apkinfo log.'],
     [/Could not resolve|Could not GET|Could not HEAD|UnknownHost|Connect(ion)? (timed out|refused|reset)|Read timed out|Network is unreachable|Could not download/i, 'Gagal mengunduh dependensi.', 'Server tidak bisa mencapai repositori (Maven/Google), atau dependensinya tidak ada. Coba ulangi; jika tetap gagal, cek nama dan versi dependensi.'],
     [/Execution failed for task.*(compile|kapt|ksp)/i, 'Kode gagal dikompilasi.', 'Perbaiki error kompilasi pada kode, lalu kirim ulang.'],
     [/Duplicate class|Manifest merger failed|AAPT: error|resource .* not found|Android resource linking failed/i, 'Resource atau manifest project bermasalah.', 'Perbaiki resource atau AndroidManifest sesuai pesan error.'],
