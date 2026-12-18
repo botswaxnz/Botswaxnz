@@ -212,7 +212,7 @@ async function startWhatsApp() {
           });
         } catch (err: any) {
           addLog('ERROR', `Plugin execution error (${command}): ${err.message}`);
-          await sock.sendMessage(remoteJid, { text: `❌ Terjadi kesalahan saat menjalankan perintah: ${err.message}` }, { quoted: m });
+          await sock.sendMessage(remoteJid, { text: `Terjadi kesalahan saat menjalankan perintah: ${err.message}` }, { quoted: m });
         }
       }
     }
@@ -409,7 +409,7 @@ io.on('connection', (socket) => {
 
 // Start Server
 server.listen(Number(PORT), '0.0.0.0', async () => {
-  console.log(`🚀 RYEENZYXNZ Server running on port ${PORT}`);
+  console.log(`RYEENZYXNZ Server running on port ${PORT}`);
   addLog('INFO', `Server initialized on port ${PORT}`);
   await loadPlugins();
   await startWhatsApp();
