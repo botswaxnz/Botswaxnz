@@ -28,33 +28,23 @@ export default {
       `Prefix   : ${prefix}  |  Aktif: ${up}\n` +
       `${LINE}\n` +
       `*Mulai dari sini*\n` +
-      `- MENU untuk semua perintah, DEVELOPER untuk GitHub, Lua dan utilitas.\n` +
       `- Gambar + caption ${prefix}s jadi stiker, ${prefix}tiktok <link> untuk unduh video, ${prefix}daily untuk hadiah harian.`;
-    const buttons = [
-      { id: `${prefix}menu`, text: 'MENU' },
-      { id: `${prefix}menu dev`, text: 'DEVELOPER' },
-    ];
     const media = getPanelMedia();
+    const caption = `${body}\n\n*Perintah cepat*\n- ${prefix}menu : semua kategori\n- ${prefix}menu dev : alat developer`;
 
-    // 1) buttons with the custom thumbnail as header, 2) buttons only, 3) plain text
-    const attempts: any[] = [];
+    // Custom thumbnail (image, or GIF-style looping video) with the panel as caption; plain text otherwise
     if (media) {
-      attempts.push({
-        replyButtons: {
-          body,
-          footer: 'RYEEENZYXNZ',
-          header: media.type === 'video' ? { video: media.buffer } : { image: media.buffer },
-          buttons,
-        },
-      });
-    }
-    attempts.push({ replyButtons: { body, footer: 'RYEEENZYXNZ', buttons } });
-    for (const content of attempts) {
       try {
-        await sock.sendMessage(jid, content, { quoted: m });
+        await sock.sendMessage(
+          jid,
+          media.type === 'video'
+            ? { video: media.buffer, caption, gifPlayback: true }
+            : { image: media.buffer, caption },
+          { quoted: m }
+        );
         return;
       } catch {}
     }
-    await sock.sendMessage(jid, { text: `${body}\n\nMENU      : ${prefix}menu\nDEVELOPER : ${prefix}menu dev` }, { quoted: m });
+    await sock.sendMessage(jid, { text: caption }, { quoted: m });
   },
 };
