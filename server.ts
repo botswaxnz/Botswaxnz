@@ -347,6 +347,6 @@ server.listen(Number(PORT), '0.0.0.0', async () => {
 process.on('SIGTERM', async () => {
   addLog('WARN', 'SIGTERM received. Shutting down gracefully...');
   if (sock) await sock.end(undefined);
-  await prisma.$disconnect();
+  await prisma.$disconnect?.();
   process.exit(0);
 });
