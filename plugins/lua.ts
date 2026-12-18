@@ -30,7 +30,7 @@ export default {
       const url = `${publicBase()}/raw/${meta.id}.lua`;
       return reply(
         sock, m,
-        `*Lua tersimpan* (${(meta.size / 1024).toFixed(1)} KB)\n\nURL: ${url}\n\n*Loadstring:*\n\`\`\`loadstring(game:HttpGet("${url}"))()\`\`\`\n\nID: ${meta.id}\nHapus: ${prefix}luadel ${meta.id}`
+        `*LUA TERSIMPAN*\n------------------------------\nNama     : ${meta.name}\nUkuran   : ${(meta.size / 1024).toFixed(1)} KB\nID       : ${meta.id}\n------------------------------\n\n*Link raw*\n${url}\n\n*Loadstring*\n\`\`\`loadstring(game:HttpGet("${url}"))()\`\`\`\n\n*Kelola*\nLihat semua : ${prefix}lualist\nHapus       : ${prefix}luadel ${meta.id}\n\nLink bersifat publik. Siapa pun yang memilikinya bisa menjalankan script ini, jadi jangan simpan data rahasia di dalamnya.`
       );
     } catch (err: any) {
       return reply(sock, m, `${err.message}`);

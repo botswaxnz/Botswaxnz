@@ -1,3 +1,5 @@
+import { HELP, ACCESS_LABEL, CATEGORY_INFO, fill } from '../lib/help.ts';
+
 const TITLES: Record<string, string> = {
   main: 'UTAMA',
   ai: 'AI',
@@ -30,27 +32,48 @@ export default {
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
 
+    const LINE = '------------------------------';
     const section = (cat: string) => {
-      let t = `*${TITLES[cat] || cat.toUpperCase()}*\n`;
-      for (const p of categories[cat]) t += `- ${p.command.map((c: string) => prefix + c).join(', ')} : ${p.description}\n`;
+      const entries = HELP[cat] || [];
+      let t = `*${TITLES[cat] || cat.toUpperCase()}*\n${CATEGORY_INFO[cat] || ''}\n${LINE}\n`;
+      if (entries.length) {
+        for (const e of entries) {
+          t += `\n*${prefix}${e.cmd}*\n`;
+          t += `Cara pakai : ${fill(e.usage, prefix)}\n`;
+          t += `Fungsi     : ${fill(e.desc, prefix)}\n`;
+          if (e.access) t += `Akses      : ${ACCESS_LABEL[e.access]}\n`;
+        }
+      } else {
+        for (const p of categories[cat]) t += `- ${p.command.map((c: string) => prefix + c).join(', ')} : ${p.description}\n`;
+      }
       return t.trimEnd();
     };
+    const total = cats.reduce((n, c) => n + (HELP[c]?.length || categories[c].length), 0);
 
     const want = (args[0] || '').toLowerCase();
     if (want === 'all') {
-      return sock.sendMessage(jid, { text: cats.map(section).join('\n\n') }, { quoted: m });
+      return sock.sendMessage(jid, { text: `*${botName} - SEMUA PERINTAH*\n${LINE}\n\n` + cats.map(section).join(`\n\n${LINE}\n\n`) }, { quoted: m });
     }
     if (want && categories[want]) {
-      const hint = want === 'dev' ? `\n\n_Ketik perintahnya tanpa argumen untuk melihat cara pakai._` : '';
+      const hint = `\n\nTips: ketik perintahnya tanpa argumen untuk melihat contoh pemakaian.`;
       return sock.sendMessage(jid, { text: section(want) + hint + `\n\n_Kembali: ${prefix}menu_` }, { quoted: m });
     }
 
     const uptime = Math.floor(process.uptime());
     const up = `${Math.floor(uptime / 3600)}j ${Math.floor((uptime % 3600) / 60)}m`;
     const body =
-      `Halo, *${pushName || 'User'}*\n` +
-      `Status: ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}  |  Aktif: ${up}\n\n` +
-      `Pilih kategori di bawah.`;
+      `*${botName} - MENU UTAMA*\n` +
+      `${LINE}\n` +
+      `Halo, *${pushName || 'User'}*. Berikut ringkasan akunmu dan bot.\n\n` +
+      `Status   : ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}\n` +
+      `Saldo    : Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
+      `Prefix   : ${prefix}\n` +
+      `Aktif    : ${up}\n` +
+      `Kategori : ${cats.length}\n` +
+      `Fitur    : ${total} perintah\n` +
+      `${LINE}\n\n` +
+      `Pilih salah satu kategori pada tombol di bawah untuk melihat daftar perintah beserta cara pakainya. ` +
+      `Ketik ${prefix}menu all untuk menampilkan semuanya sekaligus.`;
 
     try {
       await sock.sendMessage(
@@ -58,7 +81,7 @@ export default {
         {
           replyButtons: {
             body,
-            footer: `${botName} • prefix ${prefix}`,
+            footer: `${botName} | prefix ${prefix}`,
             buttons: cats.slice(0, 10).map(cat => ({ id: `${prefix}menu ${cat}`, text: TITLES[cat] || cat })),
           },
         },
@@ -66,7 +89,7 @@ export default {
       );
     } catch {
       // Clients/accounts that can't render buttons get a compact text index instead
-      const text = `*${botName}*\n\n${body}\n\n` + cats.map(c => `• ${prefix}menu ${c}  ${TITLES[c] || ''}`).join('\n') + `\n• ${prefix}menu all  (semua)`;
+      const text = `*${botName}*\n\n${body}\n\n` + cats.map(c => `- ${prefix}menu ${c}  (${TITLES[c] || c})`).join('\n') + `\n- ${prefix}menu all  (semua)`;
       await sock.sendMessage(jid, { text }, { quoted: m });
     }
   },

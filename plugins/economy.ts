@@ -10,7 +10,19 @@ export default {
   description: 'Saldo, daily reward, transfer',
   execute: async ({ sock, m, command, pushName, user, args, prefix, content, senderNumber }: any) => {
     if (command === 'balance' || command === 'atm') {
-      return reply(sock, m, `*SALDO AKUN*\n\nNama   : ${pushName}\nSaldo  : ${rupiah(user.balance)}\nLimit  : ${user.limit}\nStatus : ${user.isPremium ? 'Premium' : 'Free'}`);
+      const nextDaily = user.lastDaily + DAY - Date.now();
+      return reply(
+        sock, m,
+        `*SALDO AKUN*\n------------------------------\n` +
+        `Nama    : ${pushName}\n` +
+        `Nomor   : ${senderNumber}\n` +
+        `Saldo   : ${rupiah(user.balance)}\n` +
+        `Limit   : ${user.limit}\n` +
+        `Status  : ${user.isPremium ? 'Premium' : 'Free'}\n` +
+        `Daily   : ${nextDaily > 0 ? `tersedia lagi dalam ${Math.ceil(nextDaily / 3600000)} jam` : 'siap diklaim'}\n` +
+        `------------------------------\n` +
+        `Klaim hadiah dengan ${prefix}daily. Kirim saldo dengan ${prefix}transfer <nomor> <jumlah>.`
+      );
     }
 
     if (command === 'daily') {
@@ -20,7 +32,15 @@ export default {
         return reply(sock, m, `Daily sudah diambil. Coba lagi dalam *${h} jam ${min} menit*.`);
       }
       store.update(senderNumber, { balance: user.balance + 500, limit: user.limit + 20, lastDaily: Date.now() });
-      return reply(sock, m, `*DAILY REWARD*\n\nKamu mendapat ${rupiah(500)} dan +20 limit.\nSaldo sekarang: ${rupiah(user.balance)}`);
+      return reply(
+        sock, m,
+        `*DAILY REWARD*\n------------------------------\n` +
+        `Hadiah   : ${rupiah(500)} dan +20 limit\n` +
+        `Saldo    : ${rupiah(user.balance)}\n` +
+        `Limit    : ${user.limit}\n` +
+        `------------------------------\n` +
+        `Datang lagi dalam 24 jam untuk hadiah berikutnya.`
+      );
     }
 
     if (command === 'transfer') {
