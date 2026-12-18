@@ -1,19 +1,19 @@
 const TITLES: Record<string, string> = {
-  main: '🏠 UTAMA',
-  ai: '🤖 AI',
-  downloader: '📥 DOWNLOADER',
-  tools: '🛠️ TOOLS',
-  dev: '🧑‍💻 DEVELOPER',
-  fun: '🎮 FUN',
-  economy: '💰 EKONOMI',
-  group: '👥 GRUP',
-  owner: '👑 OWNER',
+  main: 'UTAMA',
+  ai: 'AI',
+  downloader: 'DOWNLOADER',
+  tools: 'TOOLS',
+  dev: 'DEVELOPER',
+  fun: 'FUN',
+  economy: 'EKONOMI',
+  group: 'GRUP',
+  owner: 'OWNER',
 };
 const ORDER = Object.keys(TITLES);
 
 export default {
   name: 'menu',
-  command: ['menu', 'help', 'start'],
+  command: ['menu', 'help'],
   category: 'main',
   description: 'Menu bot',
   execute: async ({ sock, m, pushName, prefix, config, plugins, isOwner, user, args }: any) => {
@@ -31,9 +31,9 @@ export default {
     });
 
     const section = (cat: string) => {
-      let t = `╭─「 ${TITLES[cat] || cat.toUpperCase()} 」\n`;
-      for (const p of categories[cat]) for (const c of p.command) t += `│ ◦ ${prefix}${c}\n`;
-      return t + `╰────────────`;
+      let t = `*${TITLES[cat] || cat.toUpperCase()}*\n`;
+      for (const p of categories[cat]) t += `- ${p.command.map((c: string) => prefix + c).join(', ')} : ${p.description}\n`;
+      return t.trimEnd();
     };
 
     const want = (args[0] || '').toLowerCase();
@@ -48,7 +48,7 @@ export default {
     const uptime = Math.floor(process.uptime());
     const up = `${Math.floor(uptime / 3600)}j ${Math.floor((uptime % 3600) / 60)}m`;
     const body =
-      `Halo, *${pushName || 'User'}*!\n` +
+      `Halo, *${pushName || 'User'}*\n` +
       `Status: ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}  |  Aktif: ${up}\n\n` +
       `Pilih kategori di bawah.`;
 

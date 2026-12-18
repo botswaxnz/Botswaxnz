@@ -99,7 +99,7 @@ export const ManagementPage: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card icon={<ShieldCheck className="w-7 h-7" />} title="Daftar Owner" subtitle="Akses penuh perintah bot">
-          <div className="bg-black rounded-2xl p-5 border border-zinc-800 font-mono text-xs text-zinc-200">👑 {owner || '-'} (Primary Owner)</div>
+          <div className="bg-black rounded-2xl p-5 border border-zinc-800 font-mono text-xs text-zinc-200">{owner || '-'} (Primary Owner)</div>
         </Card>
         <Card icon={<Zap className="w-7 h-7" />} title="Premium User" subtitle="Akses VIP">
           <div className="space-y-2">{premium.length ? premium.map(u => row(u, 'Cabut', { isPremium: false })) : empty('Belum ada user premium.')}</div>

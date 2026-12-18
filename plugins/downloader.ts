@@ -10,13 +10,13 @@ export default {
   execute: async ({ sock, m, args, prefix, command }: any) => {
     const url = args[0];
     if (!url || !/^https?:\/\//i.test(url)) {
-      return reply(sock, m, `⚠️ Masukkan URL TikTok yang valid!\nContoh: *${prefix}${command} https://vt.tiktok.com/xxxx*`);
+      return reply(sock, m, `Masukkan URL TikTok yang valid!\nContoh: *${prefix}${command} https://vt.tiktok.com/xxxx*`);
     }
     if (!isTikTok(url)) {
-      return reply(sock, m, '❌ Saat ini hanya link TikTok yang didukung.');
+      return reply(sock, m, 'Saat ini hanya link TikTok yang didukung.');
     }
 
-    await reply(sock, m, '⏳ Sedang memproses video...');
+    await reply(sock, m, 'Sedang memproses video...');
     try {
       const res = await fetch('https://www.tikwm.com/api/?hd=1&url=' + encodeURIComponent(url), {
         signal: AbortSignal.timeout(20000),
@@ -27,11 +27,11 @@ export default {
       const base = play.startsWith('http') ? play : 'https://www.tikwm.com' + play;
       await sock.sendMessage(
         m.key.remoteJid,
-        { video: { url: base }, caption: `🎵 ${json.data.title || 'TikTok'}\n👤 @${json.data.author?.unique_id || '-'}` },
+        { video: { url: base }, caption: `${json.data.title || 'TikTok'}\n@${json.data.author?.unique_id || '-'}` },
         { quoted: m }
       );
     } catch (err: any) {
-      await reply(sock, m, `❌ Gagal mengunduh: ${err.message}`);
+      await reply(sock, m, `Gagal mengunduh: ${err.message}`);
     }
   },
 };

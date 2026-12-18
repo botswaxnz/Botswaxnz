@@ -17,11 +17,11 @@ export default {
       if (quoted?.imageMessage) {
         target = { key: { remoteJid: m.key.remoteJid, id: ctx.stanzaId, participant: ctx.participant }, message: ctx.quotedMessage };
       } else if (quoted?.videoMessage) {
-        return reply(sock, m, '⚠️ Stiker video belum didukung. Gunakan gambar.');
+        return reply(sock, m, 'Stiker video belum didukung. Gunakan gambar.');
       }
     }
     if (!target) {
-      return reply(sock, m, `⚠️ Kirim gambar dengan caption *${prefix}${command}*, atau reply gambar dengan *${prefix}${command}*.`);
+      return reply(sock, m, `Kirim gambar dengan caption *${prefix}${command}*, atau reply gambar dengan *${prefix}${command}*.`);
     }
 
     const buffer = (await downloadMediaMessage(target, 'buffer', {})) as Buffer;
