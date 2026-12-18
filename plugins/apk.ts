@@ -59,7 +59,7 @@ async function getZip(sock: any, m: any, content: any): Promise<{ name: string; 
 
 const HELP_TEXT = (p: string) =>
   `*APK BUILDER - BANTUAN*\n${LINE}\n` +
-  `Mengubah project Android dalam ZIP menjadi APK yang sudah ditandatangani, langsung di server bot.\n\n` +
+  `Mendeteksi project Native Android, Flutter, React Native, Capacitor, Cordova, dan hasil export Unity (Gradle) dari ZIP lalu membangun APK bertanda tangan.\n\n` +
   `*Cara pakai*\n` +
   `1. Kirim file ZIP project dengan caption *${p}apkbuild* (atau reply ZIP-nya dengan ${p}apkbuild).\n` +
   `2. Pilihan: *${p}apkbuild release* untuk build release, *${p}apkbuild debug* (bawaan), tambah nama module bila perlu, misalnya ${p}apkbuild debug app.\n` +
@@ -71,7 +71,9 @@ const HELP_TEXT = (p: string) =>
   `- ${p}apkcancel : hentikan build yang sedang berjalan atau mengantri\n` +
   `- ${p}apkhelp : bantuan ini\n\n` +
   `*Syarat ZIP*\n` +
-  `- Berisi project Android lengkap (settings.gradle, module app, folder src).\n` +
+  `- Native Android / React Native / Capacitor / Cordova / Unity: sertakan project Android Gradle lengkap.\n` +
+  `- Flutter: sertakan pubspec.yaml dan folder android/.\n` +
+  `- Expo managed: ekspor/generate folder android terlebih dahulu; ZIP tanpa project Android tidak dapat dibuild langsung.\n` +
   `- Sertakan gradlew dan folder gradle/wrapper agar versi Gradle sesuai. Tanpa itu dipakai Gradle server.\n` +
   `- Maksimal ${mb(CFG.maxZipBytes)} MB, build maksimal ${(CFG.timeoutMs / 60000).toFixed(0)} menit.\n\n` +
   `*Catatan*\n` +
@@ -119,7 +121,8 @@ export default {
           lines.push(`Project : ${p.appName} (${p.applicationId || 'id tidak terbaca'})`);
           lines.push(`SDK     : compile ${p.compileSdk || '?'} | min ${p.minSdk || '?'} | target ${p.targetSdk || '?'}`);
           lines.push(`Gradle  : ${p.gradleVersion || 'server'}${p.agp ? ` | AGP ${p.agp}` : ''} | ${p.kotlinDsl ? 'Kotlin DSL' : 'Groovy'}`);
-          lines.push(`Module  : ${p.module || 'root'}${p.modules.length > 1 ? ` (tersedia: ${p.modules.join(', ')})` : ''}`);
+          lines.push(`Framework: ${p.framework}` ,
+          `Module  : ${p.module || 'root'}${p.modules.length > 1 ? ` (tersedia: ${p.modules.join(', ')})` : ''}`);
         }
         if (job.apks.length) lines.push(`Hasil   : ${job.apks.map(a => `${a.name} (${size(a.size)})`).join(', ')}`);
         if (job.error) lines.push(`Error   : ${job.error.message}`);

@@ -60,6 +60,7 @@ export interface ProjectInfo {
   gradleVersion?: string;
   kotlinDsl: boolean;
   wrapper: boolean;
+  framework: 'flutter' | 'gradle';
 }
 
 export interface BuildJob {
@@ -307,8 +308,17 @@ function settingsModules(root: string): string[] {
 }
 
 export function detectProject(extractDir: string, wantModule?: string): ProjectInfo {
-  // candidate roots: a settings.gradle, otherwise a build.gradle that is itself an app
-  let roots = findDirs(extractDir, 4, d => !!settingsFile(d));
+  // Flutter projects need the Flutter toolchain; its Android Gradle files alone are insufficient.
+  const flutterRoots = findDirs(extractDir, 5, d => fs.existsSync(path.join(d, 'pubspec.yaml')) && fs.existsSync(path.join(d, 'android', 'app', 'build.gradle')) || fs.existsSync(path.join(d, 'pubspec.yaml')) && fs.existsSync(path.join(d, 'android', 'app', 'build.gradle.kts')));
+  if (flutterRoots.length) {
+    flutterRoots.sort((a, b) => a.split(path.sep).length - b.split(path.sep).length);
+    const root = flutterRoots[0];
+    const pub = read(path.join(root, 'pubspec.yaml'));
+    const name = /^name:\s*([^\s#]+)/m.exec(pub)?.[1] || path.basename(root);
+    return { root, rootRel: path.relative(extractDir, root) || '.', module: null, modules: ['app'], appName: name, kotlinDsl: false, wrapper: fs.existsSync(path.join(root, 'android', 'gradlew')), framework: 'flutter' };
+  }
+  // Native Android, React Native, Capacitor, Cordova and exported Unity projects use Gradle.
+  let roots = findDirs(extractDir, 5, d => !!settingsFile(d));
   if (!roots.length) roots = findDirs(extractDir, 4, d => !!gradleFile(d) && isAppModule(d));
   if (!roots.length) {
     throw new BuildError('Project Android tidak ditemukan di dalam ZIP.', {
@@ -366,6 +376,7 @@ export function detectProject(extractDir: string, wantModule?: string): ProjectI
     gradleVersion: gv,
     kotlinDsl: !!gradleFile(modDir)?.endsWith('.kts'),
     wrapper: hasWrapper,
+    framework: 'gradle',
   };
 }
 
@@ -439,7 +450,9 @@ function killTree(job: BuildJob) {
 
 function findApks(project: ProjectInfo, variant: string): string[] {
   const out: string[] = [];
-  const base = path.join(project.module ? path.join(project.root, project.module) : project.root, 'build', 'outputs', 'apk');
+  const base = project.framework === 'flutter'
+    ? path.join(project.root, 'build', 'app', 'outputs', 'flutter-apk')
+    : path.join(project.module ? path.join(project.root, project.module) : project.root, 'build', 'outputs', 'apk');
   const walk = (d: string) => {
     let list: fs.Dirent[] = [];
     try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
@@ -589,6 +602,38 @@ function runGradle(job: BuildJob, project: ProjectInfo): Promise<void> {
   });
 }
 
+async function runFlutter(job: BuildJob, project: ProjectInfo): Promise<void> {
+  const root = project.root;
+  const flutter = '/opt/flutter/bin/flutter';
+  if (!fs.existsSync(flutter)) throw new BuildError('Flutter SDK tidak tersedia di server.', { hint: 'Deploy ulang image builder yang menyertakan Flutter SDK.' });
+  return new Promise((resolve, reject) => {
+    const args = ['build', 'apk', job.variant === 'release' ? '--release' : '--debug'];
+    const child = spawn(flutter, args, { cwd: root, env: cleanEnv(job), detached: true, stdio: ['ignore', 'pipe', 'pipe'], ...(builderIds() ? { uid: builderIds()!.uid, gid: builderIds()!.gid } : {}) });
+    job.proc = child;
+    fs.mkdirSync(path.dirname(job.logFile), { recursive: true });
+    const log = fs.createWriteStream(job.logFile, { flags: 'w' });
+    let output = '', logged = 0, timedOut = false;
+    const onData = (d: Buffer) => {
+      const chunk = d.toString('utf8');
+      if (logged < 20 * 1024 * 1024) { log.write(chunk); logged += chunk.length; }
+      output += chunk;
+      const lines = output.split(/\r?\n/); output = lines.pop() || '';
+      for (const line of lines) { job.tail.push(line); if (job.tail.length > 400) job.tail.shift(); if (line.trim()) { job.detail = line.trim().slice(-100); try { job.onUpdate?.(job); } catch {} } }
+    };
+    child.stdout?.on('data', onData); child.stderr?.on('data', onData);
+    const timer = setTimeout(() => { timedOut = true; killTree(job); }, CFG.timeoutMs);
+    const done = () => { clearTimeout(timer); log.end(); killTree(job); };
+    child.on('error', e => { done(); reject(new BuildError('Gagal menjalankan Flutter.', { lines: [e.message] })); });
+    child.on('close', code => {
+      done();
+      if (job.cancelled) return reject(new BuildError('cancelled'));
+      if (timedOut) return reject(new BuildError(`Build melewati batas waktu ${(CFG.timeoutMs / 60000).toFixed(0)} menit.`));
+      if (code === 0) return resolve();
+      reject(explainFailure(job.tail.join('\n') + '\n' + read(job.logFile).slice(-60000)));
+    });
+  });
+}
+
 export function cleanup(job: BuildJob) {
   try { fs.rmSync(job.workDir, { recursive: true, force: true }); } catch {}
 }
@@ -619,7 +664,9 @@ async function execute(job: BuildJob, zip: Buffer, wantModule?: string) {
     try { fs.mkdirSync(GRADLE_HOME, { recursive: true }); chownR(GRADLE_HOME); } catch {}
 
     setStage(job, 'build', 'menyiapkan Gradle');
-    await runGradle(job, job.project);
+    job.detail = job.project.framework === 'flutter' ? 'Flutter: pub get dan kompilasi Android' : `Gradle: ${job.project.framework === 'gradle' ? 'Android' : 'project'}`;
+    if (job.project.framework === 'flutter') await runFlutter(job, job.project);
+    else await runGradle(job, job.project);
 
     setStage(job, 'sign', 'mencari APK');
     const found = findApks(job.project, job.variant);

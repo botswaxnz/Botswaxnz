@@ -23,10 +23,20 @@ RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
  && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
  && rm /tmp/clt.zip \
  && (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null) \
- && "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+ && "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" >/dev/null
+
+# Create the unprivileged build account before installing the toolchain.
+RUN useradd -m -u 1001 builder
+
+# Flutter SDK for automatic Flutter project detection and APK compilation.
+RUN git clone --depth 1 --branch stable https://github.com/flutter/flutter.git /opt/flutter \
+ && /opt/flutter/bin/flutter config --no-analytics \
+ && /opt/flutter/bin/flutter precache --android \
+ && chown -R builder:builder /opt/flutter
+ENV FLUTTER_ROOT=/opt/flutter
 
 # Unprivileged user that runs every Gradle build (the bot itself keeps its secrets out of its reach)
-RUN useradd -m -u 1001 builder && chown -R builder:builder "$ANDROID_HOME"
+RUN chown -R builder:builder "$ANDROID_HOME"
 
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
