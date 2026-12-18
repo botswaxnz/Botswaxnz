@@ -19,9 +19,11 @@ import {
   Browsers,
   delay,
   getContentType,
+  getInteractiveResponse,
   normalizeMessageContent
 } from '@whiskeysockets/baileys';
 import { store, normalizePhone } from './lib/store.ts';
+import { readLua } from './lib/lua.ts';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode';
 
@@ -148,21 +150,28 @@ async function startWhatsApp() {
       const remoteJid = m.key.remoteJid;
       const content: any = normalizeMessageContent(m.message) || m.message;
       const messageType = getContentType(content);
-      const body: string =
+      // A tapped button / list row arrives as a reply whose id is the command to run
+      const tapped = getInteractiveResponse(m.message)?.id;
+      const body: string = tapped ||
         content.conversation ||
         content.extendedTextMessage?.text ||
         content.imageMessage?.caption ||
         content.videoMessage?.caption ||
+        content.documentMessage?.caption ||
         '';
 
       if (!body) continue;
+      if (tapped && m.key.fromMe) continue;
 
       const prefix = process.env.PREFIX || '.';
       if (!body.startsWith(prefix)) continue;
 
-      const args = body.slice(prefix.length).trim().split(/ +/);
-      const command = args.shift()?.toLowerCase();
+      const parts = body.slice(prefix.length).trim().split(/\s+/);
+      const command = parts.shift()?.toLowerCase();
       if (!command) continue;
+      const args = parts;
+      // raw text after the command, newlines preserved (for code snippets)
+      const text = body.slice(prefix.length).trim().slice(command.length).trim();
       const pushName = m.pushName || 'User';
       const isGroup = !!remoteJid?.endsWith('@g.us');
       const k: any = m.key;
@@ -187,6 +196,7 @@ async function startWhatsApp() {
             sock,
             m,
             args,
+            text,
             command,
             pushName,
             prefix,
@@ -345,6 +355,14 @@ app.post('/api/settings', verifyJwt, async (req, res) => {
   if (ownerNumber) process.env.OWNER_NUMBER = ownerNumber;
   addLog('INFO', 'Bot settings updated successfully.');
   res.json({ success: true });
+});
+
+// Public raw script endpoint, used by loadstring(game:HttpGet(url))()
+app.get('/raw/:id', (req, res) => {
+  const id = String(req.params.id).replace(/\.lua$/, '');
+  const file = readLua(id);
+  if (file === null) return res.status(404).type('text/plain').send('-- not found');
+  res.type('text/plain; charset=utf-8').set('Cache-Control', 'no-store').send(file);
 });
 
 app.get('/api/users', verifyJwt, (req, res) => {
