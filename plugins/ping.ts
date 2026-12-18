@@ -12,11 +12,8 @@ export default {
     const text =
       `*STATUS BOT*\n` +
       `------------------------------\n` +
-      `Respon    : ${latency} ms\n` +
-      `Memori    : ${mb(mem.rss)} MB dipakai\n` +
-      `Heap      : ${mb(mem.heapUsed)} / ${mb(mem.heapTotal)} MB\n` +
-      `Node.js   : ${process.version}\n` +
-      `Platform  : ${process.platform}\n` +
+      `Respon: ${latency} ms | Memori: ${mb(mem.rss)} MB | Heap: ${mb(mem.heapUsed)}/${mb(mem.heapTotal)} MB\n` +
+      `Node.js: ${process.version} | Platform: ${process.platform}\n` +
       `------------------------------\n` +
       `Respon di bawah 500 ms berarti bot berjalan normal.`;
     await sock.sendMessage(m.key.remoteJid, { text }, { quoted: sent });

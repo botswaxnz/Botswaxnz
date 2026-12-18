@@ -23,18 +23,12 @@ export default {
       `${DESCRIPTION}\n\n` +
       `${LINE}\n` +
       `*Info Akun*\n` +
-      `Nama     : ${pushName || 'User'}\n` +
-      `Status   : ${status}\n` +
-      `Saldo    : Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
-      `Prefix   : ${prefix}\n` +
-      `Aktif    : ${up}\n` +
-      `${LINE}\n\n` +
+      `Nama: ${pushName || 'User'} | Status: ${status} | Saldo: Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
+      `Prefix: ${prefix} | Aktif: ${up}\n` +
+      `${LINE}\n` +
       `*Mulai dari sini*\n` +
-      `- Tekan MENU untuk melihat semua kategori perintah.\n` +
-      `- Tekan DEVELOPER untuk alat GitHub, Lua, dan utilitas.\n` +
-      `- Kirim gambar dengan caption ${prefix}s untuk membuat stiker.\n` +
-      `- Tempel link TikTok setelah ${prefix}tiktok untuk mengunduh video.\n` +
-      `- Klaim hadiah harian dengan ${prefix}daily.`;
+      `- MENU untuk semua perintah, DEVELOPER untuk GitHub, Lua dan utilitas.\n` +
+      `- Gambar + caption ${prefix}s jadi stiker, ${prefix}tiktok <link> untuk unduh video, ${prefix}daily untuk hadiah harian.`;
     const buttons = [
       { id: `${prefix}menu`, text: 'MENU' },
       { id: `${prefix}menu dev`, text: 'DEVELOPER' },

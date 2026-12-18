@@ -38,10 +38,7 @@ export default {
       let t = `*${TITLES[cat] || cat.toUpperCase()}*\n${CATEGORY_INFO[cat] || ''}\n${LINE}\n`;
       if (entries.length) {
         for (const e of entries) {
-          t += `\n*${prefix}${e.cmd}*\n`;
-          t += `Cara pakai : ${fill(e.usage, prefix)}\n`;
-          t += `Fungsi     : ${fill(e.desc, prefix)}\n`;
-          if (e.access) t += `Akses      : ${ACCESS_LABEL[e.access]}\n`;
+          t += `- *${fill(e.usage, prefix)}* : ${fill(e.desc, prefix)}${e.access ? ` _[${ACCESS_LABEL[e.access]}]_` : ''}\n`;
         }
       } else {
         for (const p of categories[cat]) t += `- ${p.command.map((c: string) => prefix + c).join(', ')} : ${p.description}\n`;
@@ -65,12 +62,8 @@ export default {
       `*${botName} - MENU UTAMA*\n` +
       `${LINE}\n` +
       `Halo, *${pushName || 'User'}*. Berikut ringkasan akunmu dan bot.\n\n` +
-      `Status   : ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}\n` +
-      `Saldo    : Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')}\n` +
-      `Prefix   : ${prefix}\n` +
-      `Aktif    : ${up}\n` +
-      `Kategori : ${cats.length}\n` +
-      `Fitur    : ${total} perintah\n` +
+      `Status: ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'} | Saldo: Rp ${Math.floor(user?.balance || 0).toLocaleString('id-ID')} | Prefix: ${prefix}\n` +
+      `Aktif: ${up} | Kategori: ${cats.length} | Fitur: ${total} perintah\n` +
       `${LINE}\n\n` +
       `Pilih salah satu kategori pada tombol di bawah untuk melihat daftar perintah beserta cara pakainya. ` +
       `Ketik ${prefix}menu all untuk menampilkan semuanya sekaligus.`;

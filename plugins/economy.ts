@@ -14,12 +14,9 @@ export default {
       return reply(
         sock, m,
         `*SALDO AKUN*\n------------------------------\n` +
-        `Nama    : ${pushName}\n` +
-        `Nomor   : ${senderNumber}\n` +
-        `Saldo   : ${rupiah(user.balance)}\n` +
-        `Limit   : ${user.limit}\n` +
-        `Status  : ${user.isPremium ? 'Premium' : 'Free'}\n` +
-        `Daily   : ${nextDaily > 0 ? `tersedia lagi dalam ${Math.ceil(nextDaily / 3600000)} jam` : 'siap diklaim'}\n` +
+        `Nama: ${pushName} | Nomor: ${senderNumber}\n` +
+        `Saldo: ${rupiah(user.balance)} | Limit: ${user.limit} | Status: ${user.isPremium ? 'Premium' : 'Free'}\n` +
+        `Daily: ${nextDaily > 0 ? `tersedia lagi dalam ${Math.ceil(nextDaily / 3600000)} jam` : 'siap diklaim'}\n` +
         `------------------------------\n` +
         `Klaim hadiah dengan ${prefix}daily. Kirim saldo dengan ${prefix}transfer <nomor> <jumlah>.`
       );
