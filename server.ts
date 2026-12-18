@@ -24,6 +24,7 @@ import {
 } from '@whiskeysockets/baileys';
 import { store, normalizePhone } from './lib/store.ts';
 import { readLua } from './lib/lua.ts';
+import { savePanelMedia, getPanelMedia, deletePanelMedia, MAX_UPLOAD } from './lib/panel.ts';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode';
 
@@ -363,6 +364,29 @@ app.get('/raw/:id', (req, res) => {
   const file = readLua(id);
   if (file === null) return res.status(404).type('text/plain').send('-- not found');
   res.type('text/plain; charset=utf-8').set('Cache-Control', 'no-store').send(file);
+});
+
+// Panel thumbnail (image / GIF / video) shown on the .start panel
+app.get('/api/panel/media', verifyJwt, (req, res) => {
+  const media = getPanelMedia();
+  if (!media) return res.status(404).json({ error: 'Belum ada media' });
+  res.type(media.mime).set('Cache-Control', 'no-store').send(media.buffer);
+});
+
+app.post('/api/panel/media', verifyJwt, express.raw({ type: () => true, limit: MAX_UPLOAD }), async (req, res) => {
+  try {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'File kosong' });
+    const result = await savePanelMedia(req.body);
+    addLog('INFO', `Panel media updated (${result.type})`);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/panel/media', verifyJwt, (req, res) => {
+  deletePanelMedia();
+  res.json({ success: true });
 });
 
 app.get('/api/users', verifyJwt, (req, res) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Settings, Save, CheckCircle2, Sliders } from 'lucide-react';
 import { BotSettings } from '../types';
 
@@ -10,6 +10,43 @@ export const SettingsPage: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+
+  const [media, setMedia] = useState<{ url: string; video: boolean } | null>(null);
+  const [mediaMsg, setMediaMsg] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const loadMedia = useCallback(async () => {
+    const res = await fetch('/api/panel/media', { cache: 'no-store' });
+    if (!res.ok) { setMedia(null); return; }
+    const blob = await res.blob();
+    setMedia({ url: URL.createObjectURL(blob), video: blob.type.startsWith('video') });
+  }, []);
+
+  useEffect(() => { loadMedia().catch(() => {}); }, [loadMedia]);
+
+  const uploadMedia = async (file: File) => {
+    setUploading(true);
+    setMediaMsg('');
+    try {
+      const res = await fetch('/api/panel/media', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal upload');
+      setMediaMsg('Thumbnail panel diperbarui.');
+      await loadMedia();
+    } catch (err: any) {
+      setMediaMsg(err.message);
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const resetMedia = async () => {
+    await fetch('/api/panel/media', { method: 'DELETE' });
+    setMedia(null);
+    setMediaMsg('Thumbnail dihapus. Panel tampil tanpa gambar.');
+  };
 
   useEffect(() => {
     fetch('/api/settings')
@@ -108,6 +145,26 @@ export const SettingsPage: React.FC = () => {
             <span>{loading ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
           </button>
         </form>
+      </div>
+
+      <div className="bg-zinc-900/90 backdrop-blur-2xl border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
+        <h3 className="text-xl font-extrabold text-white">Thumbnail Panel (.start)</h3>
+        <p className="text-xs text-zinc-400 mt-1 mb-5">Gambar atau GIF di atas panel. Format: JPG, PNG, WEBP, GIF, MP4. GIF dan video diubah menjadi MP4 pendek tanpa suara (maks 15 detik).</p>
+        <div className="flex flex-col sm:flex-row gap-5 items-start">
+          <div className="w-full sm:w-64 aspect-video bg-black rounded-2xl border border-zinc-800 overflow-hidden flex items-center justify-center text-xs text-zinc-500">
+            {media ? (media.video
+              ? <video src={media.url} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+              : <img src={media.url} alt="Thumbnail panel" className="w-full h-full object-cover" />) : 'Belum ada thumbnail'}
+          </div>
+          <div className="flex flex-col gap-3">
+            <input ref={fileRef} type="file" accept="image/*,video/mp4,.gif" className="hidden" onChange={e => e.target.files?.[0] && uploadMedia(e.target.files[0])} />
+            <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()} className="bg-zinc-200 text-black font-bold rounded-2xl px-5 py-3 text-sm hover:bg-white disabled:opacity-50">
+              {uploading ? 'Mengunggah...' : 'Pilih file'}
+            </button>
+            {media && <button type="button" onClick={resetMedia} className="bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold rounded-2xl px-5 py-3 text-sm hover:bg-zinc-700">Hapus thumbnail</button>}
+            {mediaMsg && <p className="text-sm text-zinc-300">{mediaMsg}</p>}
+          </div>
+        </div>
       </div>
     </div>
   );
