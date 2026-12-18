@@ -110,8 +110,8 @@ export const DashboardPage: React.FC = () => {
               <HardDrive className="w-6 h-6" />
             </div>
           </div>
-          <p className="text-2xl font-black text-white tracking-tight">Prisma/SQLite</p>
-          <p className="text-xs text-zinc-400 mt-1">Railway Mount ready</p>
+          <p className="text-2xl font-black text-white tracking-tight">JSON Store</p>
+          <p className="text-xs text-zinc-400 mt-1">Tersimpan di ./data</p>
         </div>
       </div>
 

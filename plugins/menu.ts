@@ -1,27 +1,50 @@
+const TITLES: Record<string, string> = {
+  main: '🏠 UTAMA',
+  ai: '🤖 AI',
+  downloader: '📥 DOWNLOADER',
+  tools: '🛠️ TOOLS',
+  fun: '🎮 FUN',
+  economy: '💰 EKONOMI',
+  group: '👥 GRUP',
+  owner: '👑 OWNER',
+};
+const ORDER = Object.keys(TITLES);
+
 export default {
   name: 'menu',
   command: ['menu', 'help', 'start'],
   category: 'main',
-  description: 'Menampilkan daftar menu bot RYEENZYXNZ',
-  execute: async ({ sock, m, pushName, prefix, config, plugins }: any) => {
-    let text = `🤖 *${config.BOT_NAME} WhatsApp Bot* 🤖\n`;
-    text += `Halo *${pushName || 'User'}*, berikut adalah daftar menu bot yang tersedia:\n\n`;
+  description: 'Menampilkan daftar menu',
+  execute: async ({ sock, m, pushName, prefix, config, plugins, isOwner, user }: any) => {
+    const botName = config.BOT_NAME || 'RYEENZYXNZ';
+    const uptime = Math.floor(process.uptime());
+    const up = `${Math.floor(uptime / 3600)}j ${Math.floor((uptime % 3600) / 60)}m`;
 
     const categories: Record<string, any[]> = {};
     for (const p of plugins) {
-      if (!categories[p.category]) categories[p.category] = [];
-      categories[p.category].push(p);
+      if (p.category === 'owner' && !isOwner) continue;
+      (categories[p.category] ||= []).push(p);
     }
+    const cats = Object.keys(categories).sort((a, b) => {
+      const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
 
-    for (const [cat, cmds] of Object.entries(categories)) {
-      text += `📂 *${cat.toUpperCase()}*\n`;
-      for (const cmd of cmds) {
-        text += `  ◦ ${prefix}${cmd.command[0]} - ${cmd.description}\n`;
+    let text = `╭─「 *${botName}* 」\n`;
+    text += `│ Halo, *${pushName || 'User'}*!\n`;
+    text += `│ Status : ${isOwner ? 'Owner' : user?.isPremium ? 'Premium' : 'Free'}\n`;
+    text += `│ Prefix : ${prefix}\n`;
+    text += `│ Aktif  : ${up}\n`;
+    text += `╰────────────\n`;
+
+    for (const cat of cats) {
+      text += `\n╭─「 ${TITLES[cat] || cat.toUpperCase()} 」\n`;
+      for (const p of categories[cat]) {
+        for (const c of p.command) text += `│ ◦ ${prefix}${c}\n`;
       }
-      text += `\n`;
+      text += `╰────────────\n`;
     }
-
-    text += `⚡ Powered by RYEENZYXNZ & Baileys`;
-    await sock.sendMessage(m.key.remoteJid!, { text }, { quoted: m });
-  }
+    text += `\n_Ketik ${prefix}<perintah> tanpa argumen untuk melihat cara pakai._`;
+    await sock.sendMessage(m.key.remoteJid, { text }, { quoted: m });
+  },
 };

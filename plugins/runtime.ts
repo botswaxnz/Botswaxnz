@@ -1,15 +1,13 @@
+import { reply } from '../lib/util.ts';
+
 export default {
   name: 'runtime',
   command: ['runtime', 'uptime', 'active'],
   category: 'main',
-  description: 'Melihat durasi aktif bot',
+  description: 'Durasi aktif bot',
   execute: async ({ sock, m }: any) => {
-    const uptime = process.uptime();
-    const hours = Math.floor(uptime / 3600);
-    const minutes = Math.floor((uptime % 3600) / 60);
-    const seconds = Math.floor(uptime % 60);
-
-    const text = `⏱️ *Bot Runtime*\nBot telah aktif selama:\n*${hours} jam ${minutes} menit ${seconds} detik*`;
-    await sock.sendMessage(m.key.remoteJid!, { text }, { quoted: m });
-  }
+    const t = Math.floor(process.uptime());
+    const d = Math.floor(t / 86400), h = Math.floor((t % 86400) / 3600), mi = Math.floor((t % 3600) / 60), s = t % 60;
+    return reply(sock, m, `⏱️ *Bot Runtime*\n\nAktif selama: *${d} hari ${h} jam ${mi} menit ${s} detik*`);
+  },
 };
