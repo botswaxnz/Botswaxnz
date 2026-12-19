@@ -1,0 +1,152 @@
+name: Build Android APK
+run-name: BOTSWAXNZ ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset_id:
+        description: 'Temporary GitHub release asset ID uploaded by the WhatsApp bot'
+        required: true
+        type: string
+      job_id:
+        description: 'Unique WhatsApp build ID'
+        required: true
+        type: string
+      variant:
+        description: 'APK variant'
+        required: true
+        default: debug
+        type: choice
+        options:
+          - debug
+          - release
+      module:
+        description: 'Gradle app module (usually app; ignored for Flutter)'
+        required: false
+        default: app
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Download Android project ZIP from temporary release asset
+        env:
+          ASSET_ID: ${{ inputs.asset_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$ASSET_ID"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
+            -o "$RUNNER_TEMP/android-project.zip"
+          unzip -q "$RUNNER_TEMP/android-project.zip" -d "$RUNNER_TEMP/android-project"
+
+      - name: Locate project root
+        id: detect
+        run: |
+          python3 - <<'PY'
+          import os
+          root = os.path.join(os.environ['RUNNER_TEMP'], 'android-project')
+          found = []
+          for current, dirs, files in os.walk(root):
+              depth = current[len(root):].count(os.sep)
+              dirs[:] = [d for d in dirs if d not in ('.git', '.gradle', 'build', '.dart_tool')]
+              if depth > 7:
+                  dirs[:] = []
+                  continue
+              if 'pubspec.yaml' in files and (
+                  os.path.isfile(os.path.join(current, 'android', 'app', 'build.gradle')) or
+                  os.path.isfile(os.path.join(current, 'android', 'app', 'build.gradle.kts'))
+              ):
+                  found.append((depth, current, 'flutter'))
+              elif ('settings.gradle' in files or 'settings.gradle.kts' in files) and (
+                  os.path.isfile(os.path.join(current, 'app', 'build.gradle')) or
+                  os.path.isfile(os.path.join(current, 'app', 'build.gradle.kts'))
+              ):
+                  found.append((depth, current, 'gradle'))
+          if not found:
+              raise SystemExit('Project Android tidak ditemukan. ZIP harus berisi pubspec.yaml + android/app (Flutter), atau settings.gradle + app module (Gradle).')
+          _, path, kind = sorted(found)[0]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'root={path}\nkind={kind}\n')
+          print(f'Project type: {kind}; root: {path}')
+          PY
+
+      - name: Set up Java 17
+        if: steps.detect.outputs.kind == 'gradle'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        if: steps.detect.outputs.kind == 'gradle'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.kind == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Flutter APK
+        if: steps.detect.outputs.kind == 'flutter'
+        working-directory: ${{ steps.detect.outputs.root }}
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          set -euo pipefail
+          flutter doctor -v
+          flutter pub get
+          if [ "$VARIANT" = "release" ]; then
+            flutter build apk --release
+          else
+            flutter build apk --debug
+          fi
+
+      - name: Build Gradle APK
+        if: steps.detect.outputs.kind == 'gradle'
+        working-directory: ${{ steps.detect.outputs.root }}
+        env:
+          VARIANT: ${{ inputs.variant }}
+          MODULE: ${{ inputs.module }}
+        run: |
+          set -euo pipefail
+          if [ -x ./gradlew ]; then
+            GRADLE=./gradlew
+          else
+            echo 'gradlew tidak ditemukan; project harus menyertakan Gradle Wrapper.'
+            exit 1
+          fi
+          TASK="assembleDebug"
+          if [ "$VARIANT" = "release" ]; then TASK="assembleRelease"; fi
+          "$GRADLE" --no-daemon --stacktrace ":${MODULE}:$TASK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: botswaxnz-${{ inputs.variant }}-apk
+          path: |
+            ${{ steps.detect.outputs.root }}/build/app/outputs/flutter-apk/*.apk
+            ${{ steps.detect.outputs.root }}/app/build/outputs/apk/**/*.apk
+            ${{ steps.detect.outputs.root }}/${{ inputs.module }}/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
