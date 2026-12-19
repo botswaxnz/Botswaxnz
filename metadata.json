@@ -1,6 +1,0 @@
-{
-  "name": "RYEENZYXNZ",
-  "description": "WhatsApp Bot Full Fitur + Web Dashboard untuk Pairing, Siap Deploy ke Railway",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
