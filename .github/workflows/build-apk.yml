@@ -1,3 +1,4 @@
+
 name: Build Android APK
 run-name: BOTSWAXNZ ${{ inputs.job_id }}
 
@@ -37,6 +38,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
     steps:
       - name: Checkout workflow repository
         uses: actions/checkout@v4
@@ -48,41 +50,104 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ASSET_ID"
+          test -n "$GH_TOKEN" || {
+            echo "Missing APK_GITHUB_TOKEN repository secret"
+            exit 1
+          }
+
           curl --fail --location --retry 3 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/octet-stream" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
             -o "$RUNNER_TEMP/android-project.zip"
-          unzip -q "$RUNNER_TEMP/android-project.zip" -d "$RUNNER_TEMP/android-project"
+
+          unzip -q "$RUNNER_TEMP/android-project.zip" \
+            -d "$RUNNER_TEMP/android-project"
 
       - name: Locate project root
         id: detect
         run: |
           python3 - <<'PY'
           import os
-          root = os.path.join(os.environ['RUNNER_TEMP'], 'android-project')
+
+          root = os.path.join(
+              os.environ['RUNNER_TEMP'],
+              'android-project'
+          )
+
           found = []
+
           for current, dirs, files in os.walk(root):
               depth = current[len(root):].count(os.sep)
-              dirs[:] = [d for d in dirs if d not in ('.git', '.gradle', 'build', '.dart_tool')]
+
+              dirs[:] = [
+                  d for d in dirs
+                  if d not in (
+                      '.git',
+                      '.gradle',
+                      'build',
+                      '.dart_tool'
+                  )
+              ]
+
               if depth > 7:
                   dirs[:] = []
                   continue
+
               if 'pubspec.yaml' in files and (
-                  os.path.isfile(os.path.join(current, 'android', 'app', 'build.gradle')) or
-                  os.path.isfile(os.path.join(current, 'android', 'app', 'build.gradle.kts'))
+                  os.path.isfile(
+                      os.path.join(
+                          current,
+                          'android',
+                          'app',
+                          'build.gradle'
+                      )
+                  ) or
+                  os.path.isfile(
+                      os.path.join(
+                          current,
+                          'android',
+                          'app',
+                          'build.gradle.kts'
+                      )
+                  )
               ):
                   found.append((depth, current, 'flutter'))
-              elif ('settings.gradle' in files or 'settings.gradle.kts' in files) and (
-                  os.path.isfile(os.path.join(current, 'app', 'build.gradle')) or
-                  os.path.isfile(os.path.join(current, 'app', 'build.gradle.kts'))
+
+              elif (
+                  'settings.gradle' in files or
+                  'settings.gradle.kts' in files
+              ) and (
+                  os.path.isfile(
+                      os.path.join(
+                          current,
+                          'app',
+                          'build.gradle'
+                      )
+                  ) or
+                  os.path.isfile(
+                      os.path.join(
+                          current,
+                          'app',
+                          'build.gradle.kts'
+                      )
+                  )
               ):
                   found.append((depth, current, 'gradle'))
+
           if not found:
-              raise SystemExit('Project Android tidak ditemukan. ZIP harus berisi pubspec.yaml + android/app (Flutter), atau settings.gradle + app module (Gradle).')
+              raise SystemExit(
+                  'Project Android tidak ditemukan. ZIP harus berisi '
+                  'pubspec.yaml + android/app (Flutter), atau '
+                  'settings.gradle + app module (Gradle).'
+              )
+
           _, path, kind = sorted(found)[0]
+
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-              f.write(f'root={path}\nkind={kind}\n')
+              f.write(f'root={path}\n')
+              f.write(f'kind={kind}\n')
+
           print(f'Project type: {kind}; root: {path}')
           PY
 
@@ -95,6 +160,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Set up Gradle
         if: steps.detect.outputs.kind == 'gradle'
@@ -114,8 +181,10 @@ jobs:
           VARIANT: ${{ inputs.variant }}
         run: |
           set -euo pipefail
+
           flutter doctor -v
           flutter pub get
+
           if [ "$VARIANT" = "release" ]; then
             flutter build apk --release
           else
@@ -130,14 +199,20 @@ jobs:
           MODULE: ${{ inputs.module }}
         run: |
           set -euo pipefail
+
           if [ -x ./gradlew ]; then
             GRADLE=./gradlew
           else
             echo 'gradlew tidak ditemukan; project harus menyertakan Gradle Wrapper.'
             exit 1
           fi
+
           TASK="assembleDebug"
-          if [ "$VARIANT" = "release" ]; then TASK="assembleRelease"; fi
+
+          if [ "$VARIANT" = "release" ]; then
+            TASK="assembleRelease"
+          fi
+
           "$GRADLE" --no-daemon --stacktrace ":${MODULE}:$TASK"
 
       - name: Upload APK artifact
