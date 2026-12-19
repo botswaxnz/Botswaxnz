@@ -1,4 +1,5 @@
 import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
+import { buildOnGitHub } from '../lib/github-apk.ts';
 import fs from 'fs';
 import { reply } from '../lib/util.ts';
 import {
@@ -99,7 +100,7 @@ export default {
       const job = getJob(senderNumber);
       if (!isActive(job)) return reply(sock, m, 'Tidak ada build yang sedang berjalan atau mengantri.');
       cancel(senderNumber);
-      return reply(sock, m, 'Permintaan batal diterima. Proses Gradle dihentikan, file sementara dibersihkan.');
+      return reply(sock, m, 'Permintaan batal diterima, tetapi build yang sudah dikirim ke GitHub Actions mungkin tetap berjalan hingga selesai.');
     }
 
     if (command === 'apkinfo') {
@@ -109,7 +110,7 @@ export default {
         const tail = fs.readFileSync(f, 'utf8').slice(-150000);
         return sock.sendMessage(jid, { document: Buffer.from(tail, 'utf8'), mimetype: 'text/plain', fileName: 'apk-build.log', caption: 'Log build terakhir (bagian akhir).' }, { quoted: m });
       }
-      const ts = await toolStatus();
+      const ts = { java: 'GitHub-hosted runner', sdk: 'GitHub Actions', buildTools: 'runner-managed', gradle: 'runner-managed', isolation: 'isolated GitHub runner', ok: !!(process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY), missing: ['GITHUB_TOKEN / GITHUB_REPOSITORY'].filter(() => !(process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY)) };
       const job = getJob(senderNumber);
       const lines = [`*APK BUILDER INFO*`, LINE];
       if (job) {
@@ -130,15 +131,13 @@ export default {
         lines.push(`Build   : belum ada. Kirim ZIP dengan ${prefix}apkbuild.`);
       }
       lines.push(LINE, `*Server*`,
-        `Java    : ${ts.java || 'tidak ada'}`,
-        `SDK     : ${ts.sdk ? `siap, build-tools ${ts.buildTools || '?'}` : 'tidak ada'}`,
-        `Gradle  : ${ts.gradle ? `${ts.gradle} (cadangan)` : 'memakai wrapper milik project'}`,
-        `RAM     : ${(ts.memoryLimitMb / 1024).toFixed(2)} GB batas container`,
-        `Gradle  : heap ${ts.gradleHeapMb} MB | ${ts.gradleWorkers} worker`,
-        `Isolasi : ${ts.isolation}`,
+        `Runner  : ${ts.java || 'tidak ada'}`,
+        `SDK     : ${ts.sdk ? `otomatis (${ts.buildTools || '?'})` : 'tidak ada'}`,
+        `Gradle  : ${ts.gradle || 'wrapper project / runner'}`,
+        `Build   : ${ts.isolation}`,
         `Antrian : ${activeCount()} berjalan, ${queuedCount()} menunggu`,
         LINE,
-        ts.ok ? 'Server siap membangun APK.' : `Belum siap, kurang: ${ts.missing.join(', ')}.`);
+        ts.ok ? 'GitHub Actions siap menerima build APK.' : `Belum siap, kurang: ${ts.missing.join(', ')}.`);
       return reply(sock, m, lines.join('\n'));
     }
 
@@ -147,9 +146,8 @@ export default {
     if (isActive(existing)) {
       return reply(sock, m, `Kamu masih punya build berjalan (${STAGE_LABEL[existing!.stage]}). Tunggu selesai atau batalkan dengan ${prefix}apkcancel.`);
     }
-    const ts = await toolStatus();
-    if (!ts.ok) {
-      return reply(sock, m, `*APK BUILDER BELUM SIAP*\n${LINE}\nServer belum punya: ${ts.missing.join(', ')}.\n${LINE}\nTool ini terpasang lewat Dockerfile project. Cek ${prefix}apkinfo setelah deploy terbaru aktif.`);
+    if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPOSITORY) {
+      return reply(sock, m, `*GITHUB ACTIONS BELUM DIATUR*\n${LINE}\nTambahkan GITHUB_TOKEN dan GITHUB_REPOSITORY di Variables Railway. Lihat file GITHUB-ACTIONS-APK.md untuk langkah setup.`);
     }
 
     const opts = args.map((a: string) => a.toLowerCase());
@@ -183,7 +181,18 @@ export default {
     // runs in the background so the bot keeps answering other commands
     void (async () => {
       try {
-        await submit(job, got.buffer, wantModule);
+        const result = await buildOnGitHub(got.buffer, got.name, variant, wantModule, (stage, detail) => {
+          if (job.cancelled) return;
+          job.stage = stage as any;
+          job.detail = detail;
+          job.onUpdate?.(job);
+        });
+        if (job.cancelled) {
+          finish(job, false);
+          await sock.sendMessage(jid, { text: `*APK BUILD DIBATALKAN*\n${LINE}\nRunner GitHub mungkin tetap menyelesaikan proses di belakang layar, tetapi hasilnya tidak dikirim.` }, { quoted: m });
+          return;
+        }
+        job.apks = result.apks.map((a) => ({ path: '', name: a.name, size: a.buffer.length }));
         job.onUpdate = undefined;
 
         if (job.stage === 'cancelled') {
@@ -198,23 +207,22 @@ export default {
           return;
         }
 
-        for (const apk of job.apks) {
-          const p = job.project!;
+        for (const apk of result.apks) {
           const caption =
             `*APK SIAP*\n${LINE}\n` +
-            `App     : ${p.appName}${p.versionName ? ` v${p.versionName}` : ''}\n` +
-            `Paket   : ${p.applicationId || '-'}\n` +
-            `Varian  : ${job.variant} | ${size(apk.size)}\n` +
-            `Build   : ${fmtDuration(Date.now() - job.startedAt)} | ${job.tasks} task\n` +
-            `${LINE}\nDitandatangani dengan kunci RYEEENZYXNZ BOT. Izinkan instal dari sumber tidak dikenal untuk memasangnya.`;
-          await sock.sendMessage(jid, { document: { url: apk.path }, mimetype: 'application/vnd.android.package-archive', fileName: apk.name, caption }, { quoted: m });
+            `Project : ${got.name}\n` +
+            `Varian  : ${job.variant} | ${size(apk.buffer.length)}\n` +
+            `Build   : ${fmtDuration(result.durationMs)}\n` +
+            `Runner  : GitHub Actions #${result.runId}\n` +
+            `${LINE}\nAPK hasil build GitHub Actions. Periksa sumber project sebelum instalasi.`;
+          await sock.sendMessage(jid, { document: apk.buffer, mimetype: 'application/vnd.android.package-archive', fileName: apk.name, caption }, { quoted: m });
         }
         finish(job, true);
         await refresh(true);
       } catch (err: any) {
         job.error = job.error || ({ message: `Gagal mengirim APK: ${err?.message || err}`, lines: [] } as any);
         finish(job, false);
-        try { await sock.sendMessage(jid, { text: `Build selesai tetapi pengiriman APK gagal: ${err?.message || err}` }, { quoted: m }); } catch {}
+        try { await sock.sendMessage(jid, { text: `*APK BUILD GAGAL*\n${LINE}\n${err?.message || err}\n${LINE}\nCek tab Actions pada repository GitHub untuk log detail.` }, { quoted: m }); } catch {}
       }
     })();
   },
