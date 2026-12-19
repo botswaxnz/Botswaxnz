@@ -1,0 +1,201 @@
+name: Build Android APK
+run-name: BOTSWAXNZ ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset_id:
+        description: 'Temporary GitHub release asset ID uploaded by the WhatsApp bot'
+        required: true
+        type: string
+      job_id:
+        description: 'Unique WhatsApp build ID'
+        required: true
+        type: string
+      variant:
+        description: 'APK variant'
+        required: true
+        default: debug
+        type: choice
+        options:
+          - debug
+          - release
+      module:
+        description: 'Gradle app module (auto-detected when not found; ignored for Flutter and Cordova)'
+        required: false
+        default: app
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Download Android project ZIP from temporary release asset
+        env:
+          ASSET_ID: ${{ inputs.asset_id }}
+          GH_TOKEN: ${{ secrets.APK_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$ASSET_ID"
+          test -n "$GH_TOKEN" || {
+            echo "::error::Missing APK_GITHUB_TOKEN repository secret"
+            exit 1
+          }
+
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
+            -o "$RUNNER_TEMP/android-project.zip"
+
+          unzip -q "$RUNNER_TEMP/android-project.zip" \
+            -d "$RUNNER_TEMP/android-project"
+
+      - name: Detect project type
+        id: detect
+        env:
+          WANT_MODULE: ${{ inputs.module }}
+        run: python3 .github/scripts/detect_project.py detect
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.kind == 'react-native' || steps.detect.outputs.kind == 'capacitor' || steps.detect.outputs.kind == 'cordova'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.detect.outputs.node }}
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.kind == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect.outputs.flutter_version }}
+          cache: true
+
+      - name: Prepare project
+        if: steps.detect.outputs.kind != 'gradle'
+        env:
+          KIND: ${{ steps.detect.outputs.kind }}
+          PROJECT_ROOT: ${{ steps.detect.outputs.root }}
+          PACKAGE_MANAGER: ${{ steps.detect.outputs.pm }}
+        run: bash .github/scripts/prepare_js.sh
+
+      - name: Plan build (module, JDK, Gradle)
+        id: plan
+        env:
+          KIND: ${{ steps.detect.outputs.kind }}
+          GRADLE_ROOT: ${{ steps.detect.outputs.gradle_root }}
+          WANT_MODULE: ${{ inputs.module }}
+        run: python3 .github/scripts/detect_project.py plan
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.plan.outputs.jdk }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Set up Gradle (project wrapper)
+        if: steps.plan.outputs.has_wrapper == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Gradle (no wrapper in ZIP)
+        if: steps.plan.outputs.has_wrapper != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.plan.outputs.gradle_version }}
+
+      - name: Build Flutter APK
+        if: steps.detect.outputs.kind == 'flutter'
+        working-directory: ${{ steps.detect.outputs.root }}
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter pub get
+          flutter build apk "--$VARIANT"
+
+      - name: Build Cordova APK
+        if: steps.detect.outputs.kind == 'cordova'
+        working-directory: ${{ steps.detect.outputs.root }}
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          set -euo pipefail
+          cordova build android "--$VARIANT"
+
+      - name: Build with Gradle
+        if: steps.detect.outputs.kind == 'gradle' || steps.detect.outputs.kind == 'react-native' || steps.detect.outputs.kind == 'capacitor'
+        working-directory: ${{ steps.detect.outputs.gradle_root }}
+        env:
+          VARIANT: ${{ inputs.variant }}
+          KIND: ${{ steps.detect.outputs.kind }}
+          MODULE: ${{ steps.plan.outputs.module }}
+          HAS_WRAPPER: ${{ steps.plan.outputs.has_wrapper }}
+        run: |
+          set -euo pipefail
+
+          TASK="assemble${VARIANT^}"
+          if [ -n "$MODULE" ]; then
+            TASK=":${MODULE}:${TASK}"
+          fi
+
+          if [ "$HAS_WRAPPER" = "true" ]; then
+            chmod +x ./gradlew
+            GRADLE=./gradlew
+          else
+            GRADLE=gradle
+          fi
+
+          EXTRA=()
+          if [ "$KIND" = "react-native" ] && [ "$VARIANT" = "debug" ]; then
+            # A debug React Native APK normally waits for a Metro dev server. Bundle the JS inside it instead.
+            cat > "$RUNNER_TEMP/rn-bundle-debug.init.gradle" <<'INIT'
+          allprojects {
+              afterEvaluate { p ->
+                  try {
+                      def ext = p.extensions.findByName('react')
+                      if (ext != null && ext.metaClass.hasProperty(ext, 'debuggableVariants')) {
+                          ext.debuggableVariants.set([])
+                      }
+                  } catch (Throwable ignored) {}
+              }
+          }
+          INIT
+            EXTRA+=(--init-script "$RUNNER_TEMP/rn-bundle-debug.init.gradle")
+          fi
+
+          "$GRADLE" "${EXTRA[@]}" --no-daemon --stacktrace --console=plain "$TASK"
+
+      - name: Collect and sign APKs
+        env:
+          PROJECT_ROOT: ${{ steps.detect.outputs.root }}
+          VARIANT: ${{ inputs.variant }}
+          KEYSTORE_B64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
+        run: bash .github/scripts/sign_apks.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: botswaxnz-${{ inputs.variant }}-apk
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 7
