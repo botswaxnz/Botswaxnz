@@ -44,7 +44,7 @@ jobs:
       - name: Download Android project ZIP from temporary release asset
         env:
           ASSET_ID: ${{ inputs.asset_id }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.APK_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$ASSET_ID"
